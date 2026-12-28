@@ -84,10 +84,10 @@ inline uint bayerChannel(uint2 pos, uint cfaPattern) {
         constexpr uint map[4] = {1u, 0u, 3u, 2u};
         return map[idx];
     } else if (cfaPattern == 2u) { // GBRG
-        constexpr uint map[4] = {1u, 3u, 0u, 2u};
+        constexpr uint map[4] = {2u, 3u, 0u, 1u};
         return map[idx];
     } else {                       // BGGR
-        constexpr uint map[4] = {3u, 1u, 2u, 0u};
+        constexpr uint map[4] = {3u, 2u, 1u, 0u};
         return map[idx];
     }
 }

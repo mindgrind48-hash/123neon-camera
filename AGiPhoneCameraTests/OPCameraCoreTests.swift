@@ -21,8 +21,8 @@ final class OPCameraCoreTests: XCTestCase {
         let expected: [(AGBayerCFAPattern, [UInt32])] = [
             (.rggb, [0, 1, 2, 3]),
             (.grbg, [1, 0, 3, 2]),
-            (.gbrg, [1, 3, 0, 2]),
-            (.bggr, [3, 1, 2, 0])
+            (.gbrg, [2, 3, 0, 1]),
+            (.bggr, [3, 2, 1, 0])
         ]
         for (pattern, channels) in expected {
             let actual = [
@@ -39,8 +39,8 @@ final class OPCameraCoreTests: XCTestCase {
         let raw: [Float] = [10, 20, 30, 40]
         XCTAssertEqual(AGBayerCFAPattern.rggb.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(10, 20, 30, 40))
         XCTAssertEqual(AGBayerCFAPattern.grbg.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(20, 10, 40, 30))
-        XCTAssertEqual(AGBayerCFAPattern.gbrg.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(30, 10, 40, 20))
-        XCTAssertEqual(AGBayerCFAPattern.bggr.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(40, 20, 30, 10))
+        XCTAssertEqual(AGBayerCFAPattern.gbrg.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(30, 40, 10, 20))
+        XCTAssertEqual(AGBayerCFAPattern.bggr.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(40, 30, 20, 10))
     }
 
     func testNonMultipleOf16ThreadgroupBoundsCoverFullImage() {

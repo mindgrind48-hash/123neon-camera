@@ -309,9 +309,9 @@ public enum AGBayerCFAPattern: UInt32, Sendable, Equatable {
         case .grbg:
             return [1, 0, 3, 2][position]
         case .gbrg:
-            return [1, 3, 0, 2][position]
+            return [2, 3, 0, 1][position]
         case .bggr:
-            return [3, 1, 2, 0][position]
+            return [3, 2, 1, 0][position]
         }
     }
 
@@ -326,8 +326,8 @@ public enum AGBayerCFAPattern: UInt32, Sendable, Equatable {
         switch self {
         case .rggb: return SIMD4<Float>(b0, b1, b2, b3)
         case .grbg: return SIMD4<Float>(b1, b0, b3, b2)
-        case .gbrg: return SIMD4<Float>(b2, b0, b3, b1)
-        case .bggr: return SIMD4<Float>(b3, b1, b2, b0)
+        case .gbrg: return SIMD4<Float>(b2, b3, b0, b1)
+        case .bggr: return SIMD4<Float>(b3, b2, b1, b0)
         }
     }
 
