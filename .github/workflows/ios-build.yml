@@ -110,7 +110,7 @@ jobs:
           file "$APP_PATH/OPcamera" | tee build/CI/binary-info.txt
           grep -qi arm64 build/CI/binary-info.txt || { echo "ERROR: arm64 executable not found"; exit 1; }
           echo "=== Validate Info.plist ==="
-          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print("Bundle ID:",p.get("CFBundleIdentifier")); print("Version:",p.get("CFBundleShortVersionString")); print("Minimum iOS:",p.get("MinimumOSVersion")); assert p.get("CFBundleIdentifier")=="com.opcamera.app"' "$APP_PATH/Info.plist"
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print("Bundle ID:",p.get("CFBundleIdentifier")); print("Version:",p.get("CFBundleShortVersionString")); print("Minimum iOS:",p.get("MinimumOSVersion")); assert p.get("CFBundleIdentifier")=="com.mindgrind.igcam"' "$APP_PATH/Info.plist"
           rm -rf dist
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/OPcamera.app
@@ -125,7 +125,7 @@ jobs:
           IPA_SIZE="$(wc -c < dist/OPcamera-unsigned.ipa | xargs)"
           cat > dist/BUILD_INFO.txt <<EOF
           Application: OPcamera
-          Bundle ID: com.opcamera.app
+          Bundle ID: com.mindgrind.igcam
           Version: ${APP_VER}
           Build Number: ${GITHUB_RUN_NUMBER}
           Commit SHA: ${GITHUB_SHA}
