@@ -205,18 +205,6 @@ public enum AGiOS27HardwareBridge {
 
     // MARK: - WWDC26 / iOS 26–27 Session & Output Optimizations
 
-    public static func configureDeferredStartIfSupported(for output: AVCaptureOutput, enabled: Bool) {
-        writeBoolProperty(on: output, setterName: "setAutomaticallyRunsDeferredStart:", value: enabled)
-    }
-
-    public static func runDeferredStartWhenNeededIfSupported(for session: AVCaptureSession) {
-        let sel = NSSelectorFromString("runDeferredStartWhenNeeded")
-        if session.responds(to: sel), let imp = session.method(for: sel) {
-            typealias VoidFunc = @convention(c) (AnyObject, Selector) -> Void
-            unsafeBitCast(imp, to: VoidFunc.self)(session, sel)
-        }
-    }
-
     public static func sessionHardwareCost(for session: AVCaptureSession) -> Float {
         readFloatProperty(on: session, selectorName: "hardwareCost") ?? 0.0
     }
