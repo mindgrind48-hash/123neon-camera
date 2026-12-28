@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: write
     name: Build, Test & Unsigned IPA
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
@@ -39,7 +39,7 @@ jobs:
       - name: Generate Xcode project
         run: |
           set -euo pipefail
-          xcodegen generate --spec project.yml
+          xcodegen generate --spec project.yml | tee xcodegen.log
 
       - name: Select available iOS Simulator
         id: sim
@@ -101,6 +101,19 @@ jobs:
           name: OPcamera-unsigned-ipa
           path: build/OPcamera-unsigned.ipa
           archive: false
+          retention-days: 14
+
+
+      - name: Upload Build Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: OPcamera-build-diagnostics
+          path: |
+            xcodegen.log
+            build_test.log
+            build_release.log
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Publish Latest IPA Release
