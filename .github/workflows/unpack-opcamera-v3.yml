@@ -48,6 +48,9 @@ jobs:
             _upload_payload/part-17.b64 \
             _upload_payload/part-18.b64 \
             _upload_payload/part-18b.b64 \
+            _upload_payload/part-18c.b64 \
+            _upload_payload/part-18d.b64 \
+            _upload_payload/part-18e.b64 \
             _upload_payload/part-19.b64 \
             | base64 --decode > /tmp/opcamera-original.zip
           mkdir -p /tmp/opcamera-extracted
