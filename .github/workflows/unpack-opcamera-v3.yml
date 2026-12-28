@@ -127,15 +127,7 @@ jobs:
                   "sha": blob["sha"],
               })
 
-          tree = call("POST", "/git/trees", {
-              "base_tree": base_tree,
-              "tree": entries,
-          })
-          commit = call("POST", "/git/commits", {
-              "message": "Import OPcamera Complete v3 source",
-              "tree": tree["sha"],
-              "parents": [parent],
-          })
-          print("IMPORT_COMMIT_SHA=" + commit["sha"])
-          print("IMPORT_FILE_COUNT=" + str(len(entries)))
+          print("IMPORT_PARENT_SHA=" + parent)
+          print("IMPORT_BASE_TREE_SHA=" + base_tree)
+          print("IMPORT_TREE_ENTRIES=" + json.dumps(entries, separators=(",", ":")))
           PY
