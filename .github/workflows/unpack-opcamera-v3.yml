@@ -65,24 +65,77 @@ jobs:
           # before switching away from the staging branch.
           cp _upload_payload/ios-build-updated.yml /tmp/ios-build.yml
 
-      - name: Create exactly one commit on main
+      - name: Create one GitHub commit containing all extracted files
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git fetch origin main
           git switch -C import/opcamera-v3 origin/main
-
           cp -a /tmp/opcamera-extracted/. .
           rm -f CHATGPT_HANDOFF_PROMPT.txt OPCAMERA_ALL_CODE_SINGLE_FILE.txt
           mkdir -p .github/workflows
           cp /tmp/ios-build.yml .github/workflows/ios-build.yml
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "No source files were staged."
-            exit 1
-          fi
-          git commit -m "Import OPcamera Complete v3 source"
-          git push origin HEAD:main
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import pathlib
+          import urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          api = "https://api.github.com/repos/" + repo
+
+          def call(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode("utf-8")
+              request = urllib.request.Request(
+                  api + path,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": "Bearer " + token,
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  return json.loads(response.read().decode("utf-8"))
+
+          parent = call("GET", "/git/ref/heads/main")["object"]["sha"]
+          base_tree = call("GET", "/git/commits/" + parent)["tree"]["sha"]
+          root = pathlib.Path(".")
+          entries = []
+          for item in sorted(root.rglob("*")):
+              if not item.is_file() or ".git" in item.parts:
+                  continue
+              rel = item.as_posix()
+              if rel in {"CHATGPT_HANDOFF_PROMPT.txt", "OPCAMERA_ALL_CODE_SINGLE_FILE.txt"}:
+                  continue
+              raw = item.read_bytes()
+              blob = call("POST", "/git/blobs", {
+                  "content": base64.b64encode(raw).decode("ascii"),
+                  "encoding": "base64",
+              })
+              entries.append({
+                  "path": rel,
+                  "mode": "100644",
+                  "type": "blob",
+                  "sha": blob["sha"],
+              })
+
+          tree = call("POST", "/git/trees", {
+              "base_tree": base_tree,
+              "tree": entries,
+          })
+          commit = call("POST", "/git/commits", {
+              "message": "Import OPcamera Complete v3 source",
+              "tree": tree["sha"],
+              "parents": [parent],
+          })
+          print("IMPORT_COMMIT_SHA=" + commit["sha"])
+          print("IMPORT_FILE_COUNT=" + str(len(entries)))
+          PY
