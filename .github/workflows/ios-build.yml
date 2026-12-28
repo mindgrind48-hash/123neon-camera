@@ -1,0 +1,101 @@
+name: OPcamera iOS Build & Test
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+      - "fix/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build, Test & Unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift versions
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project.yml
+
+      - name: Select available iOS Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          for runtime in sorted(data.keys(), reverse=True):
+              if 'iOS' in runtime:
+                  for dev in data[runtime]:
+                      if dev.get('isAvailable') and 'Pro' in dev.get('name', ''):
+                          print(dev['udid']); sys.exit(0)
+                  for dev in data[runtime]:
+                      if dev.get('isAvailable'):
+                          print(dev['udid']); sys.exit(0)
+          ")
+          test -n "${SIM_ID}"
+          echo "udid=${SIM_ID}" >> "$GITHUB_OUTPUT"
+          echo "Using simulator UDID: ${SIM_ID}"
+
+      - name: Build & Run Unit Tests (Simulator)
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project OPcamera.xcodeproj \
+            -scheme AGiPhoneCamera \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build_test.log
+
+      - name: Build Release App (Generic iOS Device, Unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project OPcamera.xcodeproj \
+            -scheme AGiPhoneCamera \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee build_release.log
+
+      - name: Package Unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/OPcamera.app build/Payload/
+          cd build
+          zip -r -y OPcamera-unsigned.ipa Payload
+          ls -lh OPcamera-unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OPcamera-unsigned-ipa
+          path: build/OPcamera-unsigned.ipa
+          retention-days: 14
