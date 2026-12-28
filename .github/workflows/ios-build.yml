@@ -13,14 +13,14 @@ on:
 
 concurrency:
   group: opcamera-ios-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
     permissions:
       contents: write
     name: Build, Test & Unsigned IPA
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 45
 
     steps:
