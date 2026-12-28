@@ -10,20 +10,20 @@ public final class AGHDRFusionEngine: @unchecked Sendable {
     public func fuseHEIFBrackets(
         photos: [AVCapturePhoto],
         evBiases: [Float]
-    ) throws -> (image: CIImage, metadata: [String: Any]) {
+    ) throws -> (image: CIImage, metadata: [String: Any], referencePhoto: AVCapturePhoto) {
         guard !photos.isEmpty else {
             throw AGCaptureError.emptyFrameBuffer
         }
 
         return try autoreleasepool {
-            var images: [(image: CIImage, ev: Float, metadata: [String: Any])] = []
+            var images: [(image: CIImage, ev: Float, metadata: [String: Any], photo: AVCapturePhoto)] = []
             for (idx, photo) in photos.enumerated() {
                 guard let data = photo.fileDataRepresentation(),
                       let ci = CIImage(data: data, options: [.applyOrientationProperty: false]) else {
                     continue
                 }
                 let ev = idx < evBiases.count ? evBiases[idx] : 0.0
-                images.append((ci, ev, photo.metadata))
+                images.append((ci, ev, photo.metadata, photo))
             }
 
             guard !images.isEmpty else {
@@ -52,7 +52,7 @@ public final class AGHDRFusionEngine: @unchecked Sendable {
                 }
             }
 
-            return (result, refEntry.metadata)
+            return (result, refEntry.metadata, refEntry.photo)
         }
     }
 
