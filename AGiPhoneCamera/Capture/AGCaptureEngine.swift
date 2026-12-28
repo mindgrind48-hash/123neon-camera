@@ -266,7 +266,11 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
         guard videoInput == nil else { return }
 
         session.beginConfiguration()
-        defer { session.commitConfiguration() }
+        defer {
+            session.commitConfiguration()
+            // Query matte availability only after the initial session configuration is committed.
+            configureSemanticMatteDelivery()
+        }
 
         if session.canSetSessionPreset(.photo) {
             session.sessionPreset = .photo
@@ -300,7 +304,6 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
             // Do NOT enable isDepthDataDeliveryEnabled unconditionally — depth delivery restricts
             // 48MP & Bayer RAW brackets on iPhone! Vision facial landmarks handle all modes cleanly.
             photoOutput.isDepthDataDeliveryEnabled = false
-            configureSemanticMatteDelivery()
         }
 
         videoDataOutput.videoSettings = [
