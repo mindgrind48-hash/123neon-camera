@@ -303,16 +303,18 @@ public enum AGBayerCFAPattern: UInt32, Sendable, Equatable {
     /// 0 = Red, 1 = Green on the red row, 2 = Green on the blue row, 3 = Blue.
     public func channelIndex(x: Int, y: Int) -> UInt32 {
         let position = ((y & 1) << 1) | (x & 1)
+        let channelIndices: [UInt32]
         switch self {
         case .rggb:
-            return UInt32(position)
+            channelIndices = [0, 1, 2, 3]
         case .grbg:
-            return [1, 0, 3, 2][position]
+            channelIndices = [1, 0, 3, 2]
         case .gbrg:
-            return [2, 3, 0, 1][position]
+            channelIndices = [2, 3, 0, 1]
         case .bggr:
-            return [3, 2, 1, 0][position]
+            channelIndices = [3, 2, 1, 0]
         }
+        return channelIndices[position]
     }
 
     /// Converts DNG's row-column 2x2 BlackLevel order to canonical (R, Gr, Gb, B).
