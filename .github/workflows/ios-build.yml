@@ -104,6 +104,13 @@ jobs:
           retention-days: 14
 
       - name: Publish Latest IPA Release
-        run: gh release create latest-build build/OPcamera-unsigned.ipa --clobber --title "Latest Build" --notes "Automated CI build"
+        run: |
+          set -euo pipefail
+          if gh release view latest-build >/dev/null 2>&1; then
+            gh release upload latest-build build/OPcamera-unsigned.ipa --clobber
+            gh release edit latest-build --title "Latest Build" --notes "Automated CI build"
+          else
+            gh release create latest-build build/OPcamera-unsigned.ipa --title "Latest Build" --notes "Automated CI build"
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
