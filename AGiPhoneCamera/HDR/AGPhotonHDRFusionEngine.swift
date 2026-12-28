@@ -163,11 +163,20 @@ public final class AGPhotonHDRFusionEngine: @unchecked Sendable {
 
         if let dng = dict[kCGImagePropertyDNGDictionary as String] as? [String: Any] {
             if let blArray = dng[kCGImagePropertyDNGBlackLevel as String] as? [NSNumber], !blArray.isEmpty {
-                let b0 = blArray[0].floatValue
-                let b1 = blArray.count > 1 ? blArray[1].floatValue : b0
-                let b2 = blArray.count > 2 ? blArray[2].floatValue : b0
-                let b3 = blArray.count > 3 ? blArray[3].floatValue : b0
-                meta.blackLevel = SIMD4<Float>(b0, b1, b2, b3)
+                let values = blArray.map(\.floatValue)
+                let repeatDimensions = dng[kCGImagePropertyDNGBlackLevelRepeatDim as String] as? [NSNumber]
+                if values.count >= 4,
+                   let repeatDimensions,
+                   repeatDimensions.count >= 2,
+                   repeatDimensions[0].intValue == 2,
+                   repeatDimensions[1].intValue == 2 {
+                    meta.blackLevel = meta.cfaPattern.canonicalBlackLevels(fromRowMajor: Array(values.prefix(4)))
+                } else {
+                    // Non-2x2 or unspecified repeat geometry cannot be safely mapped to CFA channels.
+                    // Use a neutral mean instead of assigning row/column values to the wrong colors.
+                    let mean = values.reduce(0, +) / Float(values.count)
+                    meta.blackLevel = SIMD4<Float>(mean, mean, mean, mean)
+                }
             } else if let blSingle = dng[kCGImagePropertyDNGBlackLevel as String] as? NSNumber {
                 let v = blSingle.floatValue
                 meta.blackLevel = SIMD4<Float>(v, v, v, v)

@@ -17,6 +17,32 @@ final class OPCameraCoreTests: XCTestCase {
         XCTAssertEqual(AGBayerCFAPattern.bggr.redPhase.y, 1)
     }
 
+    func testAllBayerPatternsMapPixelsToCanonicalChannels() {
+        let expected: [(AGBayerCFAPattern, [UInt32])] = [
+            (.rggb, [0, 1, 2, 3]),
+            (.grbg, [1, 0, 3, 2]),
+            (.gbrg, [1, 3, 0, 2]),
+            (.bggr, [3, 1, 2, 0])
+        ]
+        for (pattern, channels) in expected {
+            let actual = [
+                pattern.channelIndex(x: 0, y: 0),
+                pattern.channelIndex(x: 1, y: 0),
+                pattern.channelIndex(x: 0, y: 1),
+                pattern.channelIndex(x: 1, y: 1)
+            ]
+            XCTAssertEqual(actual, channels)
+        }
+    }
+
+    func testDNGBlackLevelsConvertFromRowMajorToCanonicalChannels() {
+        let raw: [Float] = [10, 20, 30, 40]
+        XCTAssertEqual(AGBayerCFAPattern.rggb.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(10, 20, 30, 40))
+        XCTAssertEqual(AGBayerCFAPattern.grbg.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(20, 10, 40, 30))
+        XCTAssertEqual(AGBayerCFAPattern.gbrg.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(30, 10, 40, 20))
+        XCTAssertEqual(AGBayerCFAPattern.bggr.canonicalBlackLevels(fromRowMajor: raw), SIMD4<Float>(40, 20, 30, 10))
+    }
+
     func testNonMultipleOf16ThreadgroupBoundsCoverFullImage() {
         let tg = AGPhotonBayerMetalProcessor.threadgroups(width: 4033, height: 3025, tileW: 16, tileH: 16)
         XCTAssertGreaterThanOrEqual(tg.grid.width * tg.group.width, 4033)

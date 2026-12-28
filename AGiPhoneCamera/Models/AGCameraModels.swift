@@ -299,6 +299,38 @@ public enum AGBayerCFAPattern: UInt32, Sendable, Equatable {
         }
     }
 
+    /// Maps a pixel position in the 2x2 CFA cell to canonical channel indices:
+    /// 0 = Red, 1 = Green on the red row, 2 = Green on the blue row, 3 = Blue.
+    public func channelIndex(x: Int, y: Int) -> UInt32 {
+        let position = ((y & 1) << 1) | (x & 1)
+        switch self {
+        case .rggb:
+            return UInt32(position)
+        case .grbg:
+            return [1, 0, 3, 2][position]
+        case .gbrg:
+            return [1, 3, 0, 2][position]
+        case .bggr:
+            return [3, 1, 2, 0][position]
+        }
+    }
+
+    /// Converts DNG's row-column 2x2 BlackLevel order to canonical (R, Gr, Gb, B).
+    /// The caller must only use this for a verified 2x2 repeat dimension.
+    public func canonicalBlackLevels(fromRowMajor levels: [Float]) -> SIMD4<Float> {
+        let fallback = levels.first ?? 0
+        let b0 = levels.indices.contains(0) ? levels[0] : fallback
+        let b1 = levels.indices.contains(1) ? levels[1] : fallback
+        let b2 = levels.indices.contains(2) ? levels[2] : fallback
+        let b3 = levels.indices.contains(3) ? levels[3] : fallback
+        switch self {
+        case .rggb: return SIMD4<Float>(b0, b1, b2, b3)
+        case .grbg: return SIMD4<Float>(b1, b0, b3, b2)
+        case .gbrg: return SIMD4<Float>(b2, b0, b3, b1)
+        case .bggr: return SIMD4<Float>(b3, b1, b2, b0)
+        }
+    }
+
     /// Returns phase (xOffset, yOffset) for Red pixel inside a 2x2 Bayer cell.
     public var redPhase: (x: Int, y: Int) {
         switch self {
