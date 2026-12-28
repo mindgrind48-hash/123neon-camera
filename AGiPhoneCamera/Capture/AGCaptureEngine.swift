@@ -9,7 +9,7 @@ import os
 /// Thread-safe per-capture delegate stored strongly by `AGCaptureEngine` keyed by `uniqueID`
 /// until `didFinishCaptureFor`, silent cancel, or watchdog timeout clears it.
 private final class AGPhotoCaptureSessionDelegate: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
-    private struct State {
+    private struct State: @unchecked Sendable {
         var collectedPhotos: [AVCapturePhoto] = []
         var gyroRates: [Double] = []
         var expectedCount: Int = 1
@@ -79,9 +79,10 @@ private final class AGPhotoCaptureSessionDelegate: NSObject, AVCapturePhotoCaptu
             return
         }
 
+        let boxedPhoto = AGUnsafeSendableBox(photo)
         let progress = lock.withLock { state -> Double in
             guard !state.isFinished else { return 1.0 }
-            state.collectedPhotos.append(photo)
+            state.collectedPhotos.append(boxedPhoto.value)
             state.gyroRates.append(gyroRate)
             let expected = max(Int(photo.resolvedSettings.expectedPhotoCount), state.expectedCount)
             return min(Double(state.collectedPhotos.count) / Double(max(expected, 1)), 1.0)
@@ -99,13 +100,13 @@ private final class AGPhotoCaptureSessionDelegate: NSObject, AVCapturePhotoCaptu
             return
         }
 
-        let (photos, rates) = lock.withLock { state -> ([AVCapturePhoto], [Double]) in
-            (state.collectedPhotos, state.gyroRates)
+        let (boxedPhotos, rates) = lock.withLock { state -> (AGUnsafeSendableBox<[AVCapturePhoto]>, [Double]) in
+            (AGUnsafeSendableBox(state.collectedPhotos), state.gyroRates)
         }
-        if photos.isEmpty {
+        if boxedPhotos.value.isEmpty {
             finishOnce(result: .failure(AGCaptureError.emptyFrameBuffer))
         } else {
-            finishOnce(result: .success(AGUnsafeSendableBox(photos)), gyroRates: rates)
+            finishOnce(result: .success(boxedPhotos), gyroRates: rates)
         }
     }
 
@@ -335,7 +336,7 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
             )
             return discovery.devices.first
         } else {
-            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .front, position: .front)
+            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
         }
     }
 
@@ -413,8 +414,9 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
             caps.availableLenses = lenses
         }
 
-        stateLock.withLock { $0.capabilities = caps }
-        callbacks.onCapabilitiesChanged(caps)
+        let finalCaps = caps
+        stateLock.withLock { $0.capabilities = finalCaps }
+        callbacks.onCapabilitiesChanged(finalCaps)
     }
 
     private func configureSemanticMatteDelivery() {
