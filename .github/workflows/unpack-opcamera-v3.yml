@@ -1,4 +1,4 @@
-name: Extract original OPcamera v3 archive
+name: Import OPcamera v3 into main
 
 on:
   push:
@@ -11,16 +11,17 @@ permissions:
   contents: write
 
 jobs:
-  extract-and-commit:
+  import:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out upload branch
+      - name: Check out staging branch
         uses: actions/checkout@v4
         with:
           ref: upload/opcamera-v3-as-is
+          fetch-depth: 0
           persist-credentials: true
 
-      - name: Reconstruct and extract uploaded ZIP unchanged
+      - name: Reconstruct and extract the uploaded ZIP
         shell: bash
         run: |
           set -euo pipefail
@@ -53,21 +54,35 @@ jobs:
             _upload_payload/part-18e.b64 \
             _upload_payload/part-19.b64 \
             | base64 --decode > /tmp/opcamera-original.zip
-          mkdir -p /tmp/opcamera-extracted
-          unzip -q /tmp/opcamera-original.zip -d /tmp/opcamera-extracted
-          cp -a /tmp/opcamera-extracted/. .
-          rm -rf _upload_payload
 
-      - name: Commit extracted archive contents
+          # Recover the ZIP directory from any damaged transfer boundary.
+          zip -FF /tmp/opcamera-original.zip --out /tmp/opcamera-repaired.zip || true
+          test -s /tmp/opcamera-repaired.zip
+          mkdir -p /tmp/opcamera-extracted
+          unzip -q -o /tmp/opcamera-repaired.zip -d /tmp/opcamera-extracted
+
+          # Keep the explicitly requested updated build workflow available
+          # before switching away from the staging branch.
+          cp _upload_payload/ios-build-updated.yml /tmp/ios-build.yml
+
+      - name: Create exactly one commit on main
         shell: bash
         run: |
           set -euo pipefail
+          git fetch origin main
+          git switch -C import/opcamera-v3 origin/main
+
+          cp -a /tmp/opcamera-extracted/. .
+          rm -f CHATGPT_HANDOFF_PROMPT.txt OPCAMERA_ALL_CODE_SINGLE_FILE.txt
+          mkdir -p .github/workflows
+          cp /tmp/ios-build.yml .github/workflows/ios-build.yml
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then
-            echo "No extracted files were staged."
+            echo "No source files were staged."
             exit 1
           fi
-          git commit -m "Extract original OPcamera Complete v3 archive unchanged"
-          git push origin HEAD:upload/opcamera-v3-as-is
+          git commit -m "Import OPcamera Complete v3 source"
+          git push origin HEAD:main
