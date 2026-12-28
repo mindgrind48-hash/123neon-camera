@@ -84,7 +84,7 @@ private final class AGPhotoCaptureSessionDelegate: NSObject, AVCapturePhotoCaptu
             state.collectedPhotos.append(photo)
             state.gyroRates.append(gyroRate)
             let expected = max(Int(photo.resolvedSettings.expectedPhotoCount), state.expectedCount)
-            return min(Double(photo.photoCount) / Double(max(expected, 1)), 1.0)
+            return min(Double(state.collectedPhotos.count) / Double(max(expected, 1)), 1.0)
         }
         onProgress(progress)
     }
@@ -300,6 +300,7 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
             // Do NOT enable isDepthDataDeliveryEnabled unconditionally — depth delivery restricts
             // 48MP & Bayer RAW brackets on iPhone! Vision facial landmarks handle all modes cleanly.
             photoOutput.isDepthDataDeliveryEnabled = false
+            configureSemanticMatteDelivery()
         }
 
         videoDataOutput.videoSettings = [
@@ -309,7 +310,6 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
         videoDataOutput.setSampleBufferDelegate(self, queue: videoDataQueue)
         if session.canAddOutput(videoDataOutput) {
             session.addOutput(videoDataOutput)
-            AGiOS27HardwareBridge.configureDeferredStartIfSupported(for: videoDataOutput, enabled: true)
         }
 
         observeThermalPressure(on: device)
@@ -414,6 +414,23 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
         callbacks.onCapabilitiesChanged(caps)
     }
 
+    private func configureSemanticMatteDelivery() {
+        let available = photoOutput.availableSemanticSegmentationMatteTypes
+        let requested: [AVSemanticSegmentationMatte.MatteType] = [.skin, .hair, .teeth]
+        photoOutput.enabledSemanticSegmentationMatteTypes = requested.filter { available.contains($0) }
+    }
+
+    private func applySemanticMattesIfNeeded(
+        to settings: AVCapturePhotoSettings,
+        retouchMode: AGFaceRetouchMode
+    ) {
+        guard retouchMode != .off else { return }
+        let enabled = photoOutput.enabledSemanticSegmentationMatteTypes
+        guard !enabled.isEmpty else { return }
+        settings.enabledSemanticSegmentationMatteTypes = enabled
+        settings.embedsSemanticSegmentationMattesInPhoto = true
+    }
+
     private func preferredProcessedFormat() -> [String: Any] {
         if photoOutput.availablePhotoCodecTypes.contains(.hevc) {
             return [AVVideoCodecKey: AVVideoCodecType.hevc]
@@ -458,6 +475,7 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
                 self.session.addInput(oldInput)
             }
             self.session.commitConfiguration()
+            self.configureSemanticMatteDelivery()
 
             if let dev = self.activeDevice {
                 self.observeThermalPressure(on: dev)
@@ -593,8 +611,6 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
                 connection.isVideoMirrored = (self.currentPosition == .front)
             }
 
-            AGiOS27HardwareBridge.runDeferredStartWhenNeededIfSupported(for: self.session)
-
             let snapshot = self.stateLock.withLock { ($0.capabilities, $0.thermalLevel, $0.tuningConfig) }
             let caps = snapshot.0
             let thermal = snapshot.1
@@ -654,6 +670,7 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
         isFront: Bool
     ) {
         let settings = AVCapturePhotoSettings(format: preferredProcessedFormat())
+        applySemanticMattesIfNeeded(to: settings, retouchMode: retouchMode)
         let desired = proSettings.prefer48MPWhenSupported
             ? CMVideoDimensions(width: caps.maxSupportedPhotoWidth, height: caps.maxSupportedPhotoHeight)
             : CMVideoDimensions(width: caps.maxSafeMultiFrameRawWidth, height: caps.maxSafeMultiFrameRawHeight)
@@ -714,6 +731,7 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
             processedFormat: preferredProcessedFormat(),
             bracketedSettings: bracketSettings
         )
+        applySemanticMattesIfNeeded(to: settings, retouchMode: retouchMode)
         if photoOutput.isLensStabilizationDuringBracketedCaptureSupported {
             settings.isLensStabilizationEnabled = true
         }
@@ -874,7 +892,7 @@ public final class AGCaptureEngine: NSObject, @unchecked Sendable {
                         let fused = try self.heifHDREngine.fuseHEIFBrackets(photos: capturedPhotos, evBiases: evBiases)
                         baseImage = fused.image
                         metadata = fused.metadata
-                        mattes = nil
+                        mattes = AGFaceMaskGenerator.SemanticMattes.from(photo: fused.referencePhoto)
 
                     case .photonHDR:
                         let fused = try self.photonEngine.fuseBayerBracket(
