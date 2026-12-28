@@ -12,129 +12,168 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: opcamera-ios-build-${{ github.ref }}
+  group: opcamera-linux-idroid-build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build-and-test:
     permissions:
       contents: write
-    name: Build, Test & Unsigned IPA
-    runs-on: macos-15-intel
-    timeout-minutes: 45
+    name: Build & Package Unsigned OPcamera IPA (Linux ARM64 + iDroid)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify Intel runner architecture
+      - name: Verify Linux ARM64 runner
         run: |
           set -euo pipefail
-          ARCH="$(uname -m)"
-          echo "Runner architecture: ${ARCH}"
-          test "${ARCH}" = "x86_64"
+          test "$(uname -s)" = "Linux"
+          test "$(uname -m)" = "aarch64"
+          echo "Confirmed Linux ARM64 runner: $(uname -m)"
 
-      - name: Show Xcode & Swift versions
+      - name: Download and verify XcodeGen 2.48.0
         run: |
           set -euo pipefail
-          xcodebuild -version
-          swift --version
+          mkdir -p .tools
+          curl -fL --retry 3 --retry-delay 2 \
+            -o .tools/xcodegen.zip \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.48.0/xcodegen.zip
+          echo "620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892  .tools/xcodegen.zip" | sha256sum -c -
+          unzip -qo .tools/xcodegen.zip -d .tools
+          find .tools -type f -name xcodegen -exec chmod +x {} \\;
+          test -n "$(find .tools -type f -name xcodegen -print -quit)"
 
-      - name: Install XcodeGen
+      - name: Generate project and build unsigned iOS app via iDroid (Xcode 27.3)
+        id: idroid
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@v1
+        with:
+          toolchain-mode: release
+          toolchain-tag: toolchain-xcode-27.3
+          toolchain-asset: xcode-27.3-trimmed.tar.zst
+          toolchain-extras-asset: xcode-27.3-metal.tar.zst
+          xcode-version: Xcode 27.3
+          command: |
+            set -euo pipefail
+            export USER=root LOGNAME=root HOME=/var/root
+            cd /work/workspace
+            mkdir -p build/CI
+            echo "=== iDroid Xcode version ==="
+            xcodebuild -version | tee build/CI/xcode-version.txt
+            echo "=== Installed SDKs ==="
+            xcodebuild -showsdks | tee build/CI/xcode-sdks.txt
+            echo "=== Generate OPcamera.xcodeproj ==="
+            XCG="$(find /work/workspace/.tools -type f -name xcodegen -print -quit)"
+            test -n "$XCG"
+            "$XCG" generate --spec project.yml
+            test -d OPcamera.xcodeproj
+            echo "=== Build Release for physical iPhone (arm64) ==="
+            xcodebuild build \
+              -project OPcamera.xcodeproj \
+              -scheme AGiPhoneCamera \
+              -configuration Release \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath /work/workspace/build/DerivedData \
+              -jobs 2 \
+              ARCHS=arm64 \
+              ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              ENABLE_BITCODE=NO \
+              > /work/workspace/build/CI/build-release.log 2>&1 || {
+                echo "=== XCODEBUILD ERRORS ==="
+                grep -nE "error:|BUILD FAILED|fatal error:" /work/workspace/build/CI/build-release.log | head -n 160 || true
+                echo "=== BUILD LOG TAIL ==="
+                tail -n 160 /work/workspace/build/CI/build-release.log || true
+                exit 65
+              }
+            tail -n 40 /work/workspace/build/CI/build-release.log
+            echo "=== iDroid Release build completed ==="
+
+      - name: Clean up iDroid workspace mount
+        if: always() && steps.idroid.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.idroid.outputs.cleanup }}
+        run: bash "$CLEANUP"
+
+      - name: Validate app bundle and package unsigned IPA
         run: |
           set -euo pipefail
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/OPcamera.app"
+          test -d "$APP_PATH" || { echo "ERROR: Missing $APP_PATH"; exit 1; }
+          test -s "$APP_PATH/OPcamera" || { echo "ERROR: Missing app executable"; exit 1; }
+          test -s "$APP_PATH/default.metallib" || { echo "ERROR: default.metallib missing or empty"; exit 1; }
+          echo "=== App executable architecture ==="
+          file "$APP_PATH/OPcamera" | tee build/CI/binary-info.txt
+          grep -qi arm64 build/CI/binary-info.txt || { echo "ERROR: arm64 executable not found"; exit 1; }
+          echo "=== Validate Info.plist ==="
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print("Bundle ID:",p.get("CFBundleIdentifier")); print("Version:",p.get("CFBundleShortVersionString")); print("Minimum iOS:",p.get("MinimumOSVersion")); assert p.get("CFBundleIdentifier")=="com.opcamera.app"' "$APP_PATH/Info.plist"
+          rm -rf dist
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/OPcamera.app
+          (cd dist && zip -qry OPcamera-unsigned.ipa Payload)
+          unzip -t dist/OPcamera-unsigned.ipa | tail -n 5
+          (cd dist && sha256sum OPcamera-unsigned.ipa > OPcamera-unsigned.ipa.sha256)
+          (cd dist && sha256sum -c OPcamera-unsigned.ipa.sha256)
+          XCODE_VER="$(tr '\n' ' ' < build/CI/xcode-version.txt)"
+          SDK_VER="$(grep iphoneos build/CI/xcode-sdks.txt | tail -n 1 | xargs)"
+          APP_VER="$(python3 -c 'import plistlib;print(plistlib.load(open("'"$APP_PATH"'/Info.plist","rb")).get("CFBundleShortVersionString","unknown"))')"
+          SHA_SUM="$(awk '{print $1}' dist/OPcamera-unsigned.ipa.sha256)"
+          IPA_SIZE="$(wc -c < dist/OPcamera-unsigned.ipa | xargs)"
+          cat > dist/BUILD_INFO.txt <<EOF
+          Application: OPcamera
+          Bundle ID: com.opcamera.app
+          Version: ${APP_VER}
+          Build Number: ${GITHUB_RUN_NUMBER}
+          Commit SHA: ${GITHUB_SHA}
+          Branch/Ref: ${GITHUB_REF_NAME}
+          Runner: ubuntu-24.04-arm + iDroid headless macOS userspace
+          Xcode: ${XCODE_VER}
+          iOS SDK: ${SDK_VER}
+          Target Architecture: arm64
+          Minimum Deployment Target: iOS 18.0
+          Simulator Tests: Not run (iDroid has no Simulator GUI/WindowServer)
+          Signing Status: UNSIGNED (requires sideload signing before installation)
+          IPA Filename: OPcamera-unsigned.ipa
+          IPA Size (bytes): ${IPA_SIZE}
+          SHA-256: ${SHA_SUM}
+          Built At (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          EOF
+          cat dist/BUILD_INFO.txt
 
-      - name: Generate Xcode project
-        run: |
-          set -euo pipefail
-          xcodegen generate --spec project.yml | tee xcodegen.log
-
-      - name: Select available iOS Simulator
-        id: sim
-        run: |
-          set -euo pipefail
-          SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "
-          import json, sys
-          data = json.load(sys.stdin)['devices']
-          for runtime in sorted(data.keys(), reverse=True):
-              if 'iOS' in runtime:
-                  for dev in data[runtime]:
-                      if dev.get('isAvailable') and 'Pro' in dev.get('name', ''):
-                          print(dev['udid']); sys.exit(0)
-                  for dev in data[runtime]:
-                      if dev.get('isAvailable'):
-                          print(dev['udid']); sys.exit(0)
-          ")
-          test -n "${SIM_ID}"
-          echo "udid=${SIM_ID}" >> "$GITHUB_OUTPUT"
-          echo "Using simulator UDID: ${SIM_ID}"
-
-      - name: Build & Run Unit Tests (Simulator)
-        run: |
-          set -euo pipefail
-          xcodebuild test \
-            -project OPcamera.xcodeproj \
-            -scheme AGiPhoneCamera \
-            -configuration Debug \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            CODE_SIGNING_ALLOWED=NO \
-            | tee build_test.log
-
-      - name: Build Release App (Generic iOS Device, Unsigned)
-        run: |
-          set -euo pipefail
-          xcodebuild build \
-            -project OPcamera.xcodeproj \
-            -scheme AGiPhoneCamera \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            | tee build_release.log
-
-      - name: Package Unsigned IPA
-        run: |
-          set -euo pipefail
-          mkdir -p build/Payload
-          cp -R build/DerivedData/Build/Products/Release-iphoneos/OPcamera.app build/Payload/
-          cd build
-          zip -r -y OPcamera-unsigned.ipa Payload
-          ls -lh OPcamera-unsigned.ipa
-
-      - name: Upload Unsigned IPA Artifact
+      - name: Upload build diagnostics on failure
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: OPcamera-unsigned-ipa
-          path: build/OPcamera-unsigned.ipa
-          archive: false
-          retention-days: 14
-
-
-      - name: Upload Build Diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: OPcamera-build-diagnostics
-          path: |
-            xcodegen.log
-            build_test.log
-            build_release.log
+          name: OPcamera-linux-build-diagnostics
+          path: build/CI/
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: OPcamera-unsigned-ipa
+          path: |
+            dist/OPcamera-unsigned.ipa
+            dist/OPcamera-unsigned.ipa.sha256
+            dist/BUILD_INFO.txt
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Publish Latest IPA Release
+        if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           if gh release view latest-build >/dev/null 2>&1; then
-            gh release upload latest-build build/OPcamera-unsigned.ipa --clobber
-            gh release edit latest-build --title "Latest Build" --notes "Automated CI build"
+            gh release upload latest-build dist/OPcamera-unsigned.ipa --clobber
+            gh release edit latest-build --title "Latest Build" --notes "Unsigned OPcamera iOS build produced with Linux ARM64 and iDroid Xcode 27.3."
           else
-            gh release create latest-build build/OPcamera-unsigned.ipa --title "Latest Build" --notes "Automated CI build"
+            gh release create latest-build dist/OPcamera-unsigned.ipa --title "Latest Build" --notes "Unsigned OPcamera iOS build produced with Linux ARM64 and iDroid Xcode 27.3."
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
